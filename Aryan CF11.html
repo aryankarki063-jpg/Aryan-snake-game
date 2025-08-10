@@ -1,0 +1,393 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+  <title>Aryan CF - Tap Game</title>
+  <style>
+    html,body{
+      height:100%;
+      margin:0;
+      background:#0b1a33;
+      font-family: "Segoe UI", Tahoma, Geneva, Verdana, sans-serif;
+      -webkit-font-smoothing:antialiased;
+      -moz-osx-font-smoothing:grayscale;
+    }
+    canvas{
+      display:block;
+      width:100%;
+      height:100%;
+      background: linear-gradient(180deg,#001f3f,#003366 60%,#004080);
+      touch-action:none;
+    }
+
+    /* Score box */
+    #score{
+      position:absolute;
+      top:14px;
+      left:50%;
+      transform:translateX(-50%);
+      z-index:50;
+      color:#eef6ff;
+      font-weight:600;
+      text-shadow:0 0 6px rgba(0,0,0,0.6);
+      background: rgba(0,0,0,0.18);
+      padding:8px 14px;
+      border-radius:10px;
+      text-align:center;
+      white-space:pre; /* preserve newline exactly */
+      line-height:1.2;
+      font-size: calc(14px + 0.8vw);
+      pointer-events:none;
+      box-shadow: 0 6px 18px rgba(0,0,0,0.35);
+    }
+
+    /* Start screen */
+    #startScreen{
+      position:fixed;
+      inset:0;
+      z-index:60;
+      display:flex;
+      align-items:center;
+      justify-content:center;
+      background: rgba(5,10,20,0.85);
+      gap:12px;
+      padding:18px;
+      box-sizing:border-box;
+      flex-direction:column;
+      color:#eef6ff;
+    }
+    #startScreen label{font-size:20px}
+    #playerNameInput{
+      font-size:18px;
+      padding:10px 12px;
+      border-radius:8px;
+      border:none;
+      width:260px;
+      text-align:center;
+    }
+    #startButton{
+      margin-top:10px;
+      padding:10px 18px;
+      font-size:18px;
+      border-radius:10px;
+      border:none;
+      background:#4caf50;
+      color:white;
+      cursor:pointer;
+      width:260px;
+    }
+    #startButton:disabled{background:#777; cursor:not-allowed}
+    #gameInfo{font-size:14px;color:#cfe6ff; text-align:center; max-width:90vw}
+
+    /* Game over */
+    #gameOverScreen{
+      position:fixed;
+      inset:0;
+      display:none;
+      z-index:70;
+      background: rgba(5,10,20,0.85);
+      align-items:center;
+      justify-content:center;
+    }
+    #gameOverBox{
+      background: linear-gradient(135deg,#1e3c72,#2a5298);
+      padding:22px;
+      border-radius:12px;
+      color:#eef6ff;
+      width:90%;
+      max-width:380px;
+      text-align:center;
+      box-shadow: 0 12px 30px rgba(0,0,0,0.45);
+    }
+    #restartButton{
+      margin-top:12px;
+      padding:10px 16px;
+      border-radius:10px;
+      border:none;
+      background:#4caf50;
+      color:white;
+      font-size:16px;
+      cursor:pointer;
+      width:100%;
+    }
+  </style>
+</head>
+<body>
+  <div id="score">Score: 0
+High Score: 0</div>
+
+  <div id="startScreen">
+    <label for="playerNameInput">Enter Your Name</label>
+    <input id="playerNameInput" maxlength="12" placeholder="Your name..." autocomplete="off">
+    <button id="startButton" disabled>Start Game</button>
+    <p id="gameInfo">Game objective: Protect Aryan from falling snakes 🐍 — move the character by tapping or dragging.</p>
+  </div>
+
+  <canvas id="gameCanvas"></canvas>
+
+  <!-- Background music file must be in the same folder, named exactly -->
+  <audio id="bgMusic" src="bg-music.mp3" loop></audio>
+
+  <div id="gameOverScreen">
+    <div id="gameOverBox">
+      <h2 style="margin:0 0 8px">Game Over</h2>
+      <div id="finalScore">Score: 0</div>
+      <div id="playerDisplayName" style="margin-top:8px;color:#cfe6ff"></div>
+      <button id="restartButton">Play Again</button>
+      <p style="margin-top:10px;font-style:italic;color:#bcdcff">Made by Aryan CF</p>
+    </div>
+  </div>
+
+<script>
+window.onload = () => {
+  const canvas = document.getElementById('gameCanvas');
+  const ctx = canvas.getContext('2d');
+  const scoreDiv = document.getElementById('score');
+  const startScreen = document.getElementById('startScreen');
+  const playerNameInput = document.getElementById('playerNameInput');
+  const startButton = document.getElementById('startButton');
+  const bgMusic = document.getElementById('bgMusic');
+  const gameOverScreen = document.getElementById('gameOverScreen');
+  const finalScore = document.getElementById('finalScore');
+  const playerDisplayName = document.getElementById('playerDisplayName');
+  const restartButton = document.getElementById('restartButton');
+
+  function resize(){
+    canvas.width = window.innerWidth;
+    canvas.height = window.innerHeight;
+  }
+  resize();
+  window.addEventListener('resize', resize);
+
+  let score = 0;
+  let highScore = Number(localStorage.getItem('highScore') || 0);
+  let playerName = '';
+
+  let player = {
+    x: 0,
+    y: 0,
+    size: Math.min(140, window.innerWidth * 0.16),
+  };
+
+  function updatePlayerSize(){
+    player.size = Math.min(150, canvas.width * 0.14);
+  }
+  updatePlayerSize();
+
+  let enemies = [];
+  let spawnInterval = 1600;
+  let enemiesPerWave = 2;
+  let spawnTimerId = null;
+  let gameStarted = false;
+
+  function enemySpeedForScore(score){
+    return Math.min(14, 3 + Math.floor(score / 50));
+  }
+
+  playerNameInput.addEventListener('input', ()=>{
+    startButton.disabled = playerNameInput.value.trim() === '';
+  });
+
+  startButton.addEventListener('click', ()=>{
+    playerName = playerNameInput.value.trim();
+    if(!playerName) return;
+    startScreen.style.display = 'none';
+    bgMusic.play().catch(()=>{});
+    initGame();
+  });
+
+  restartButton.addEventListener('click', ()=>{
+    gameOverScreen.style.display = 'none';
+    initGame();
+  });
+
+  function spawnEnemiesOnce(){
+    for(let i=0;i<enemiesPerWave;i++){
+      const x = Math.random() * (canvas.width - 40);
+      enemies.push({
+        x,
+        y: -60 - i*80,
+        size: Math.max(40, Math.min(80, Math.floor(player.size * 0.6))),
+        vx: 0
+      });
+    }
+  }
+
+  function updateDifficulty(){
+    if(score >= 300){
+      enemiesPerWave = 9;
+      spawnInterval = 450;
+    } else if(score >= 200){
+      enemiesPerWave = 6;
+      spawnInterval = 900;
+    } else if(score >= 100){
+      enemiesPerWave = 4;
+      spawnInterval = 1300;
+    } else if(score >= 50){
+      enemiesPerWave = 3;
+      spawnInterval = 1700;
+    } else if(score >= 20){
+      enemiesPerWave = 2;
+      spawnInterval = 1900;
+    } else {
+      enemiesPerWave = 1;
+      spawnInterval = 2200;
+    }
+    if(spawnTimerId) clearInterval(spawnTimerId);
+    spawnEnemiesOnce();
+    spawnTimerId = setInterval(spawnEnemiesOnce, spawnInterval);
+  }
+
+  function drawPlayer(){
+    const emojiSize = player.size;
+    ctx.font = `${emojiSize}px serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'top';
+    ctx.fillText('🧘‍♂️', player.x + emojiSize/2, player.y);
+
+    ctx.fillStyle = 'white';
+    ctx.font = `${Math.floor(emojiSize * 0.26)}px Arial`;
+    ctx.textBaseline = 'top';
+    ctx.fillText('Aryan', player.x + emojiSize/2, player.y + emojiSize * 0.92);
+  }
+
+  function update(){
+    ctx.clearRect(0,0,canvas.width,canvas.height);
+
+    drawBackground();
+
+    drawPlayer();
+
+    const es = enemies.slice();
+    const spd = enemySpeedForScore(score);
+    ctx.font = `${Math.floor(player.size * 0.6)}px serif`;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'top';
+    for(let e of es){
+      e.y += spd;
+      ctx.fillText('🐍', e.x, e.y);
+      const ex1 = e.x;
+      const ey1 = e.y;
+      const ex2 = e.x + e.size;
+      const ey2 = e.y + e.size;
+      const px1 = player.x;
+      const py1 = player.y;
+      const px2 = player.x + player.size;
+      const py2 = player.y + player.size + Math.floor(player.size*0.26);
+      if(!(ex2 < px1 || ex1 > px2 || ey2 < py1 || ey1 > py2)){
+        return gameOver();
+      }
+    }
+
+    enemies = enemies.filter(e => e.y < canvas.height + 200);
+
+    scoreDivText();
+
+    if(gameStarted) requestAnimationFrame(update);
+  }
+
+  let bgOffset = 0;
+  function drawBackground(){
+    bgOffset += 0.3;
+    ctx.save();
+    ctx.globalAlpha = 0.06;
+    ctx.fillStyle = '#000';
+    ctx.fillRect(0,0,canvas.width,canvas.height);
+    ctx.restore();
+
+    ctx.save();
+    ctx.globalAlpha = 0.05;
+    ctx.strokeStyle = '#bde0ff';
+    ctx.lineWidth = 2;
+    for(let i=0;i<8;i++){
+      const radius = (i+1) * (canvas.width/6);
+      ctx.beginPath();
+      ctx.arc(canvas.width*0.5 - (bgOffset%200), canvas.height*0.8, radius, Math.PI*1.1, Math.PI*1.9);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  function scoreDivText(){
+    scoreDiv.innerText = `Score: ${score}\nHigh Score: ${highScore}`;
+  }
+
+  function gameLoopStarter(){
+    if(!gameStarted) return;
+    requestAnimationFrame(update);
+  }
+
+  function gameOver(){
+    if(spawnTimerId) clearInterval(spawnTimerId);
+    gameStarted = false;
+    if(score > highScore){
+      highScore = score;
+      localStorage.setItem('highScore', highScore);
+    }
+    finalScore.innerText = `Score: ${score}`;
+    playerDisplayName.innerText = `Thanks for playing, ${playerName}! High Score: ${highScore}`;
+    gameOverScreen.style.display = 'flex';
+  }
+
+  function initGame(){
+    updatePlayerSize();
+    player.x = (canvas.width - player.size) / 2;
+    player.y = canvas.height - player.size - 60;
+    enemies = [];
+    score = 0;
+    gameStarted = true;
+    updateDifficulty();
+    gameLoopStarter();
+  }
+
+  function clampPlayer(){
+    player.x = Math.max(6, Math.min(player.x, canvas.width - player.size - 6));
+    player.y = Math.max(6, Math.min(player.y, canvas.height - player.size - Math.floor(player.size*0.3) - 6));
+  }
+
+  canvas.addEventListener('touchstart', e=>{
+    if(!gameStarted) return;
+    e.preventDefault();
+    const t = e.touches[0];
+    player.x = t.clientX - player.size/2;
+    player.y = t.clientY - player.size/2;
+    clampPlayer();
+    score++;
+    updateDifficulty();
+  }, {passive:false});
+
+  canvas.addEventListener('touchmove', e=>{
+    if(!gameStarted) return;
+    e.preventDefault();
+    const t = e.touches[0];
+    player.x = t.clientX - player.size/2;
+    player.y = t.clientY - player.size/2;
+    clampPlayer();
+  }, {passive:false});
+
+  let mouseDown = false;
+  canvas.addEventListener('mousedown', e=>{
+    if(!gameStarted) return;
+    mouseDown = true;
+    player.x = e.clientX - player.size/2;
+    player.y = e.clientY - player.size/2;
+    clampPlayer();
+    score++;
+    updateDifficulty();
+  });
+  window.addEventListener('mouseup', ()=> mouseDown = false);
+  canvas.addEventListener('mousemove', e=>{
+    if(!gameStarted) return;
+    if(!mouseDown) return;
+    player.x = e.clientX - player.size/2;
+    player.y = e.clientY - player.size/2;
+    clampPlayer();
+  });
+
+  scoreDivText();
+
+}; // end onload
+</script>
+</body>
+</html>
